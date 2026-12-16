@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
 get_toml_value() {
     # Takes three parameters:
     # - TOML file path ($1)
@@ -106,6 +108,20 @@ if [[ "$#" -gt 0 ]]; then
 fi
 
 source ./.env
+
+# Most settings in env.template are optional. Keep them empty when omitted so
+# nounset does not turn a normal default path into an unbound-variable error.
+for setting in STACK_PREFIX ENV_TYPE NEPTUNE_ENGINE_VERSION OPENSEARCH_ENGINE \
+    DELETE_ON_PASS TEST_MODE FAIL_FAST TEST_EXTRACTION_LLM TEST_RESPONSE_LLM \
+    BENCHMARK_JUDGE_LLM NEPTUNE_INSTANCE_TYPE NOTEBOOK_INSTANCE_TYPE \
+    SSHCIDR DB_PASSWORD TOPIC TEST_FILE LEXICAL_GRAPH_WHEEL BYOKG_RAG_WHEEL \
+    LEXICAL_GRAPH_INSTALL_URI BYOKG_RAG_INSTALL_URI BENCHMARK_DATA_DIR \
+    BENCHMARK_DATA_S3_URI BENCHMARK_QA_LIMIT BENCHMARK_IS_PROTOTYPE \
+    BENCHMARK_DOC_STORE BENCHMARK_S3_JSONL EMBEDDINGS_MODEL EMBEDDINGS_DIMENSIONS \
+    DELETE_STACK_ROLE ADDITIONAL_IAM_POLICY_ARN EXISTING_VPC_ID \
+    EXISTING_SUBNET_IDS DRY_RUN; do
+    printf -v "$setting" '%s' "${!setting-}"
+done
 
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 if [[ -z "$STACK_PREFIX" ]]; then
@@ -339,16 +355,16 @@ if [[ "$BENCHMARK_DATA_DIR" ]] && [[ -z "$BENCHMARK_DATA_S3_URI" ]]; then
 	if [[ "$BENCHMARK_IS_PROTOTYPE" == "true" ]]; then
 		protype_string="-prototype"
 	fi
-	if echo "$TESTS" | grep -qi "Cuad"; then
+	if grep -qi "Cuad" <<< "$TESTS"; then
 		BENCHMARK_DATASETS="$BENCHMARK_DATASETS cuad$protype_string"
 	fi
-	if echo "$TESTS" | grep -qi "Pga"; then
+	if grep -qi "Pga" <<< "$TESTS"; then
 		BENCHMARK_DATASETS="$BENCHMARK_DATASETS pga$protype_string"
 	fi
-	if echo "$TESTS" | grep -qi "Concurrentqa"; then
+	if grep -qi "Concurrentqa" <<< "$TESTS"; then
 		BENCHMARK_DATASETS="$BENCHMARK_DATASETS concurrentqa$protype_string"
 	fi
-	if echo "$TESTS" | grep -qi "Wikihow"; then
+	if grep -qi "Wikihow" <<< "$TESTS"; then
 		BENCHMARK_DATASETS="$BENCHMARK_DATASETS wikihow$protype_string"
 	fi
 	for ds in $BENCHMARK_DATASETS; do
