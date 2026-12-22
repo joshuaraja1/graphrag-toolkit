@@ -720,7 +720,7 @@
 									"Ref": "AWS::Region"
 								},
 								"\n",
-								"chmod -R a+rwx /etc/yum.repos.d/\n",
+								
 								"rpm --import https://debian.neo4j.com/neotechnology.gpg.key\n",
 								"echo \"[neo4j]\" >> /etc/yum.repos.d/neo4j.repo\n",
 								"echo \"name=Neo4j Yum Repo\" >> /etc/yum.repos.d/neo4j.repo\n",
@@ -1252,8 +1252,7 @@
 										"\n",
 										"cd /home/ec2-user/SageMaker\n",
 										"if [ ! -d graphrag-toolkit ]; then\n",
-										"  mkdir graphrag-toolkit\n",
-										"  chmod -R 777 graphrag-toolkit\n",
+										"  install -d -m 755 graphrag-toolkit\n",
 										{
 											"Fn::If": [
 												"ExampleNotebooksURLIsNotBlank",
