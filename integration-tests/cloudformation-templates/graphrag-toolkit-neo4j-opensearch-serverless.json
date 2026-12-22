@@ -720,7 +720,6 @@
 									"Ref": "AWS::Region"
 								},
 								"\n",
-								
 								"rpm --import https://debian.neo4j.com/neotechnology.gpg.key\n",
 								"echo \"[neo4j]\" >> /etc/yum.repos.d/neo4j.repo\n",
 								"echo \"name=Neo4j Yum Repo\" >> /etc/yum.repos.d/neo4j.repo\n",
