@@ -339,6 +339,7 @@ class TestWindowsLocalFilenames:
 
     def test_batch_result_uses_the_same_temp_filename_as_its_input(self, tmp_path):
         extractor = TestBatchExtractorTempDir()._extractor(str(tmp_path), cls=_EchoExtractor)
+        extractor.batch_config.delete_on_success = False
         windows_name = lambda value: local_id_filename(value, windows=True)
         with patch('graphrag_toolkit.lexical_graph.indexing.extract.batch_extractor_base.local_id_filename', side_effect=windows_name):
             [result] = list(extractor._process_nodes([TextNode(text='chunk', id_=BENIGN_NODE_ID)]))
