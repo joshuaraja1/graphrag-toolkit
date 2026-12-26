@@ -1,6 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 import re
 
 # An allowlist (vs blocking specific separators) closes URL-encoding, Unicode,
@@ -35,3 +36,16 @@ def validate_id_segment(value:str, name:str) -> None:
             f'{name} contains invalid characters (allowed: alphanumeric, colon, '
             f'period, underscore, hyphen): {value!r}'
         )
+
+
+def local_id_filename(value: str, *, windows: bool = None) -> str:
+    """Name a local file for a validated id without changing its stored id.
+
+    Existing checkpoints on POSIX use the id verbatim, so retain that layout.
+    On Windows, escape colons before joining the name to a directory. Percent
+    cannot occur in a validated id, making this mapping collision-free for ids
+    such as ``a:b`` and ``a_b``. Callers validate the original id first.
+    """
+    if windows is None:
+        windows = os.name == 'nt'
+    return value.replace(':', '%3A') if windows else value

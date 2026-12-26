@@ -11,23 +11,26 @@ pinned in `extract/test_file_system_tap.py`.
 import os
 from pathlib import Path
 from typing import Any, List
+from unittest.mock import patch
 
 import pytest
 from llama_index.core.llms import MockLLM
 from llama_index.core.schema import (
-    BaseNode, NodeRelationship, RelatedNodeInfo, TextNode,
+    BaseNode, Document, NodeRelationship, RelatedNodeInfo, TextNode,
 )
 
 from graphrag_toolkit.lexical_graph.indexing import NodeHandler
 from graphrag_toolkit.lexical_graph.indexing.build.checkpoint import CheckpointFilter, CheckpointWriter
 from graphrag_toolkit.lexical_graph.indexing.extract.batch_config import BatchConfig
 from graphrag_toolkit.lexical_graph.indexing.extract.batch_extractor_base import BatchExtractorBase
+from graphrag_toolkit.lexical_graph.indexing.extract.file_system_tap import FileSystemTap
 from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import (
     FileBasedDocs, windows_safe_filename,
 )
 from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument
 from graphrag_toolkit.lexical_graph.tenant_id import TenantId
 from graphrag_toolkit.lexical_graph.utils import LLMCache
+from graphrag_toolkit.lexical_graph.utils.id_validation import local_id_filename
 
 # The id from the report: IdRewriter passes it through because of the 'aws:' prefix.
 REPORTED_ID = 'aws:../../etc/x'
@@ -74,6 +77,17 @@ class _ForgedIdExtractor(_BatchExtractor):
 
     def _run_non_batch_extractor(self, nodes):
         return [{ESCAPING_ID: 'extracted'}]
+
+
+class _EchoExtractor(_BatchExtractor):
+    """Return each node id through the non-batch result path without AWS calls."""
+
+    @classmethod
+    def class_name(cls) -> str:
+        return '_EchoExtractor'
+
+    def _run_non_batch_extractor(self, nodes):
+        return [{node.node_id: 'ok'} for node in nodes]
 
 
 def _node(node_id, source_id):
@@ -299,3 +313,49 @@ class TestRewrittenIdsStillWrite:
         list(writer.accept([TextNode(text='chunk', id_=BENIGN_NODE_ID)]))
 
         assert (tmp_path / BENIGN_NODE_ID).exists()
+
+
+class TestWindowsLocalFilenames:
+    def test_escape_is_collision_free_and_preserves_posix_checkpoints(self):
+        assert local_id_filename(BENIGN_NODE_ID, windows=False) == BENIGN_NODE_ID
+        assert local_id_filename('a:b', windows=True) == 'a%3Ab'
+        assert local_id_filename('a:b', windows=True) != local_id_filename('a_b', windows=True)
+        assert ':' not in local_id_filename(BENIGN_NODE_ID, windows=True)
+
+    def test_checkpoint_filter_finds_the_file_written_for_a_generated_id(self, tmp_path):
+        writer = CheckpointWriter(
+            inner=PassThrough(), checkpoint_dir=str(tmp_path), checkpoint_name='cp',
+        )
+        checkpoint_filter = CheckpointFilter(
+            inner=PassThrough(), checkpoint_dir=str(tmp_path),
+            checkpoint_name='cp', tenant_id=TenantId(),
+        )
+        windows_name = lambda value: local_id_filename(value, windows=True)
+        with patch('graphrag_toolkit.lexical_graph.indexing.build.checkpoint.local_id_filename', side_effect=windows_name):
+            assert checkpoint_filter.checkpoint_does_not_exist(BENIGN_NODE_ID)
+            list(writer.accept([TextNode(text='chunk', id_=BENIGN_NODE_ID)]))
+            assert not checkpoint_filter.checkpoint_does_not_exist(BENIGN_NODE_ID)
+        assert (tmp_path / windows_name(BENIGN_NODE_ID)).exists()
+
+    def test_batch_result_uses_the_same_temp_filename_as_its_input(self, tmp_path):
+        extractor = TestBatchExtractorTempDir()._extractor(str(tmp_path), cls=_EchoExtractor)
+        windows_name = lambda value: local_id_filename(value, windows=True)
+        with patch('graphrag_toolkit.lexical_graph.indexing.extract.batch_extractor_base.local_id_filename', side_effect=windows_name):
+            [result] = list(extractor._process_nodes([TextNode(text='chunk', id_=BENIGN_NODE_ID)]))
+        assert result.node_id == BENIGN_NODE_ID
+        assert list(tmp_path.glob(f'temp/*/{windows_name(BENIGN_NODE_ID)}.json'))
+
+    def test_file_system_tap_keeps_ids_inside_json(self, tmp_path):
+        tap = FileSystemTap('run', output_dir=str(tmp_path))
+        source = SourceDocument(
+            refNode=Document(text='source', id_=BENIGN_SOURCE_ID),
+            nodes=[TextNode(text='chunk', id_=BENIGN_NODE_ID)],
+        )
+        windows_name = lambda value: local_id_filename(value, windows=True)
+        with patch('graphrag_toolkit.lexical_graph.indexing.extract.file_system_tap.local_id_filename', side_effect=windows_name):
+            list(tap.handle_input_docs([source]))
+            tap.handle_output_doc(source)
+        assert (Path(tap.raw_sources_dir) / windows_name(BENIGN_SOURCE_ID)).read_text() == 'source'
+        assert (Path(tap.sources_dir) / f'{windows_name(BENIGN_SOURCE_ID)}.json').exists()
+        assert (Path(tap.chunks_dir) / f'{windows_name(BENIGN_NODE_ID)}.json').exists()
+        assert source.nodes[0].node_id == BENIGN_NODE_ID
